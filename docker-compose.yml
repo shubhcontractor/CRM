@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: realish-crm-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: realish_crm
+      POSTGRES_USER: realish
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-realish_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U realish -d realish_crm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  crm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: realish-crm-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://realish:${POSTGRES_PASSWORD:-realish_dev_password}@postgres:5432/realish_crm
+      AUTH_SECRET: ${AUTH_SECRET:-replace-with-strong-32-char-secret}
+      COOKIE_SECURE: "true"
+      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-en}
+    ports:
+      - "3000:3000"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: realish-crm-https
+    restart: unless-stopped
+    depends_on:
+      - crm
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
